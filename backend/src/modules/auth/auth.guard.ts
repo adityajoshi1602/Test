@@ -1,6 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { env } from '../../common/config/env.js';
 import { Errors } from '../../common/errors/index.js';
+import { verifyAccessToken } from './auth.service.js';
 
 export type UserRole = 'ADMIN' | 'STUDENT';
 
@@ -21,23 +23,44 @@ const devHeadersSchema = z.object({
 });
 
 /**
- * Temporary dev auth guard for Dev 1.
- * Dev 2 will replace this implementation with real JWT verification via `jose`
- * without changing any downstream route handlers.
+- Temporary dev auth guard for Dev 1.
+- Dev 2 will replace this implementation with real JWT verification via `jose`
+- without changing any downstream route handlers.
  */
 export async function authenticate(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  const parsed = devHeadersSchema.safeParse(request.headers);
-  if (!parsed.success) {
-    throw Errors.unauthorized(
-      'MISSING_AUTH_HEADERS',
-      'Provide valid x-user-id (UUID) and x-user-role (ADMIN | STUDENT) headers',
-    );
+  const authHeader = request.headers.authorization;
+  if (authHeader) {
+    if (!authHeader.startsWith('Bearer ')) {
+      throw Errors.unauthorized(
+        'MISSING_BEARER_TOKEN',
+        'Authorization header with Bearer token is required',
+      );
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      throw Errors.unauthorized('MISSING_BEARER_TOKEN', 'Bearer token cannot be empty');
+    }
+
+    request.user = await verifyAccessToken(token);
+    return;
   }
 
-  request.user = {
-    id: parsed.data['x-user-id'],
-    role: parsed.data['x-user-role'],
-  };
+  if (env.NODE_ENV !== 'production') {
+    const parsed = devHeadersSchema.safeParse(request.headers);
+    if (parsed.success) {
+      request.user = {
+        id: parsed.data['x-user-id'],
+        role: parsed.data['x-user-role'],
+      };
+      return;
+    }
+  }
+
+  throw Errors.unauthorized(
+    'MISSING_BEARER_TOKEN',
+    'Authorization header with Bearer token is required',
+  );
 }
 
 export function authorize(...allowedRoles: UserRole[]) {
