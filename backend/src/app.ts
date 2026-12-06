@@ -1,11 +1,14 @@
 import Fastify from 'fastify';
 import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './common/config/env.js';
 import { globalErrorHandler } from './common/errors/index.js';
 import { pingDb } from './common/db/index.js';
 import { pingRedis, redis } from './common/redis/index.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { testsRoutes } from './modules/tests/tests.routes.js';
 import { attemptsRoutes } from './modules/attempts/attempts.routes.js';
 import { analyticsRoutes } from './modules/analytics/analytics.routes.js';
 
@@ -20,6 +23,9 @@ export async function buildApp() {
   await app.register(cors, {
     origin: env.CORS_ORIGIN,
     credentials: true,
+  });
+  await app.register(cookie, {
+    secret: env.COOKIE_SECRET,
   });
 
   await app.register(rateLimit, {
@@ -52,6 +58,8 @@ export async function buildApp() {
 
   await app.register(
     async (v1) => {
+      await v1.register(authRoutes);
+      await v1.register(testsRoutes);
       await v1.register(attemptsRoutes);
       await v1.register(analyticsRoutes);
     },
